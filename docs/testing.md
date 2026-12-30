@@ -1,5 +1,8 @@
 # Testing on the J7
 
+Repository: https://github.com/carlosrpg/AndroidAuto-Receiver — download the APK from
+[Releases](https://github.com/carlosrpg/AndroidAuto-Receiver/releases).
+
 Target: Jaecoo J7 head unit (`G7PH_CHERY_T1EJ_INT_VS_SOP6`, Android 11 / API 30), phone with Android Auto.
 App id: `com.carlosrpg.androidauto` (installs alongside the stock Desay app).
 

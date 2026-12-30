@@ -1,9 +1,11 @@
 # Open Headunit
 
-> **Fork note:** this copy is being adapted as a standalone Android Auto receiver for the
-> Desay J7 head unit (own signing key, main display + instrument cluster on display 2).
+> **Fork note:** this copy is adapted as a standalone Android Auto receiver for the
+> Desay J7 head unit (own signing key, main display + instrument cluster on display 2), with
+> GitHub release CI. Repository: https://github.com/carlosrpg/AndroidAuto-Receiver.
 > Upstream base and exact changes are tracked in [UPSTREAM.md](UPSTREAM.md) and
-> [docs/desay-j7.md](docs/desay-j7.md). Icons/badges below still point to upstream releases.
+> [docs/desay-j7.md](docs/desay-j7.md); test steps and stock-app coexistence are in
+> [docs/testing.md](docs/testing.md). Icons/badges below still point to upstream releases.
 
 <a href='https://play.google.com/store/apps/details?id=com.andrerinas.headunitrevived'><img alt='Get it on Google Play' src='https://play.google.com/intl/en_us/badges/static/images/badges/en_badge_web_generic.png' width="200"/></a>
 <a href='http://www.amazon.com/gp/mas/dl/android?p=com.andrerinas.headunitrevived'><img alt='Available at Amazon Appstore' src='https://images-na.ssl-images-amazon.com/images/G/01/mobile-apps/devportal2/res/images/amazon-appstore-badge-english-black.png' width="200"/></a>
