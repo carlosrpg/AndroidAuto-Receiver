@@ -1,0 +1,142 @@
+name: Build and release APK
+
+on:
+  push:
+    branches:
+      - main
+    tags:
+      - "v[0-9]+.[0-9]+.[0-9]+"
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Compute semantic version
+        run: |
+          if [[ "$GITHUB_REF" =~ ^refs/tags/v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            TAG="${GITHUB_REF#refs/tags/}"
+            VERSION="${TAG#v}"
+          else
+            LAST_TAG="$(git tag --list 'v*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -n 1 || true)"
+            if [ -z "$LAST_TAG" ]; then
+              VERSION="0.1.0"
+            else
+              IFS=. read -r MAJOR MINOR PATCH <<< "${LAST_TAG#v}"
+              VERSION="$MAJOR.$MINOR.$((PATCH + 1))"
+            fi
+          fi
+          if [ "${{ github.event_name }}" = "pull_request" ]; then
+            VERSION="$VERSION-pr.${{ github.event.pull_request.number }}.${{ github.run_number }}"
+          fi
+          echo "Building version $VERSION (previous tag: ${LAST_TAG:-none})"
+          {
+            echo "APP_VERSION=$VERSION"
+            echo "ORG_GRADLE_PROJECT_appVersionName=$VERSION"
+          } >> "$GITHUB_ENV"
+
+      - name: Set up JDK 21
+        uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v4
+        with:
+          packages: ''
+
+      - name: Install Android SDK packages
+        run: |
+          for attempt in 1 2 3; do
+            yes | sdkmanager --licenses > /dev/null || true
+            sdkmanager "platforms;android-36" "build-tools;36.0.0" "platform-tools" "ndk;29.0.14206865" "cmake;3.22.1" && exit 0
+            echo "sdkmanager attempt $attempt failed; retrying in 15s..." >&2
+            sleep 15
+          done
+          echo "sdkmanager failed after 3 attempts" >&2
+          exit 1
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      # Releases use the repository's signing key; pull requests from forks get a throwaway key.
+      - name: Signing key
+        env:
+          KEYSTORE: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = "pull_request" ]; then
+            KEYSTORE_PASSWORD=ci-validation
+            KEY_ALIAS=ci-validation
+            KEY_PASSWORD=ci-validation
+            keytool -genkeypair -noprompt \
+              -keystore /tmp/release.keystore -storetype PKCS12 \
+              -storepass "$KEYSTORE_PASSWORD" -keypass "$KEY_PASSWORD" -alias "$KEY_ALIAS" \
+              -keyalg RSA -keysize 2048 -validity 1 -dname "CN=CI Validation, O=AndroidAutoReceiver"
+          else
+            test -n "$KEYSTORE"
+            test -n "$KEYSTORE_PASSWORD"
+            test -n "$KEY_ALIAS"
+            test -n "$KEY_PASSWORD"
+            printf '%s' "$KEYSTORE" | base64 --decode > /tmp/release.keystore
+          fi
+          cat > key.properties <<EOF
+          storeFile=/tmp/release.keystore
+          storePassword=$KEYSTORE_PASSWORD
+          keyAlias=$KEY_ALIAS
+          keyPassword=$KEY_PASSWORD
+          EOF
+
+      - name: Unit tests
+        run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
+
+      - name: Build signed release APK
+        run: |
+          ./gradlew :app:assembleGithubRelease --stacktrace
+          mkdir -p release-apks
+          cp app/build/outputs/apk/github/release/*.apk "release-apks/AndroidAutoReceiver-${APP_VERSION}.apk"
+          ls -l release-apks
+
+      - name: Verify APK signature
+        run: |
+          for apk in release-apks/*.apk; do
+            "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --verbose "$apk"
+          done
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: AndroidAutoReceiver-${{ env.APP_VERSION }}
+          path: release-apks/*.apk
+          if-no-files-found: error
+
+      - name: Create GitHub release
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: v${{ env.APP_VERSION }}
+        run: >-
+          gh release create "$RELEASE_TAG"
+          release-apks/*.apk
+          --target "$GITHUB_SHA"
+          --title "Android Auto Receiver $RELEASE_TAG"
+          --generate-notes
