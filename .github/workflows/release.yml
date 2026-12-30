@@ -106,6 +106,9 @@ jobs:
           keyPassword=$KEY_PASSWORD
           EOF
 
+      - name: Make Gradle wrapper executable
+        run: chmod +x gradlew
+
       - name: Unit tests
         run: ./gradlew :app:testGithubDebugUnitTest --stacktrace
 
